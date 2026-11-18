@@ -1,0 +1,3 @@
+# Code runs on Linux; keep LF everywhere (CRLF breaks bash scripts).
+* text=auto eol=lf
+*.png binary

@@ -1,0 +1,9 @@
+# Serving engine. vLLM added Qwen3.5 (qwen3_5 / Gated DeltaNet hybrid) support in v0.17.0.
+# Pin an exact version so every session on the GPU box gets the same stack.
+# If this version gives trouble, change it here and re-run setup.sh.
+vllm==0.22.0
+
+# Analysis / config. vLLM already pulls in pyyaml; it's listed here to be explicit.
+pyyaml
+pandas
+matplotlib
