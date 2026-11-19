@@ -19,7 +19,7 @@ SHAREGPT_PATH = "data/ShareGPT_V3_unfiltered_cleaned_split.json"
 
 # How many requests are in flight at once -> how many prompts to send in total.
 # More prompts at higher concurrency, so each run lasts long enough to give stable numbers.
-PROMPTS_PER_CONCURRENCY = {1: 50, 16: 320, 64: 640}
+PROMPTS_PER_CONCURRENCY = {1: 50, 8: 160, 16: 320, 32: 480, 64: 640}
 
 # Dataset-specific flags for `vllm bench serve`.
 DATASETS = {

@@ -4,6 +4,7 @@ __pycache__/
 data/
 results/smoke/
 results/server.pid
+results/*/gsm8k_raw/
 
 # Local-only reference material and planning notes (not part of the repo)
 docs/

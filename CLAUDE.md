@@ -24,11 +24,14 @@ classes or features without asking.
   - **ShareGPT:** real chats. The file is downloaded by `setup.sh` into `data/`.
   - **Prefix Repetition:** synthetic, generated on the fly. 10 shared 512-token prefixes + a unique
     256-token suffix per request, 256 output tokens. It tests prefix caching.
-- **Load:** 3 concurrency levels, 1 / 16 / 64 requests in flight (50 / 320 / 640 prompts).
+- **Load:** 5 concurrency levels, 1 / 8 / 16 / 32 / 64 requests in flight (50 / 160 / 320 / 480 / 640 prompts).
   `--ignore-eos` so every setup does the same amount of work.
 - **Prefix caching is always on** (the vLLM default).
-- **Metrics:** total tok/s, output tok/s, mean TTFT, mean ITL (+ P99), KV cache size from the server log.
-  Latency targets: TTFT < 1 s, ITL < 50 ms.
+- **Metrics:** total tok/s, output tok/s, TTFT, TPOT, ITL (mean + P99), KV cache size from the server log.
+  Latency targets, judged on P99: TTFT < 1 s, TPOT < 50 ms. **Max users** = highest tested concurrency
+  that meets both targets (`plot.py` -> `max_users.csv`).
+- **Quality:** GSM8K (5-shot, all 1,319 questions) via lm-evaluation-harness (`local-completions`
+  against our server), for `bf16`, `awq` and `awq-kvfp8` only.
 - **Runtime:** the GPU environment is a container (no Docker-in-Docker). vLLM goes in a venv via
   `setup.sh`, pinned in `requirements.txt`.
 
@@ -40,15 +43,17 @@ classes or features without asking.
    (max-num-batched-tokens 8192), `awq-kvfp8` (kv-cache-dtype fp8).
    Optional extras: speculative decoding (MTP), a thinking-mode run.
 
-Estimated GPU time: about 16 min per server setup, about 1.75 h for all phases (budget ~12 h).
+Estimated GPU time: about 22 min per server setup, about 2.25 h for all phases (budget ~12 h).
 
 ## Code layout
 ```
 setup.sh, requirements.txt   venv + pinned vLLM, downloads models and ShareGPT (GPU box only)
 serve.py                     start/stop one background vLLM server (log: results/<label>/server.log)
-bench.py                     runs `vllm bench serve`: 2 datasets x 3 concurrency levels -> results/<label>/
-plot.py                      results -> plots/<name>/{sharegpt,prefix,kv_cache}.png + summary.csv
+bench.py                     runs `vllm bench serve`: 2 datasets x 5 concurrency levels -> results/<label>/
+quality.py                   GSM8K accuracy via lm-eval against the server -> results/<label>/gsm8k.json
+plot.py                      results -> plots/<name>/{sharegpt,prefix,kv_cache}.png + gsm8k.png + summary.csv + max_users.csv
 phase1.sh phase2.sh phase3.sh   one script per phase: start server -> bench -> stop -> plot
+writeup-notes.md             what to highlight in the write-up for inference engineer roles
 ```
 `bench.py` skips any result file that already exists, so re-running a phase continues where it stopped.
 
@@ -58,6 +63,7 @@ bash setup.sh && source .venv/bin/activate
 # smoke test
 python serve.py start --label smoke --model Qwen/Qwen3.5-4B
 python bench.py --label smoke --model Qwen/Qwen3.5-4B --smoke
+python quality.py --label smoke --model Qwen/Qwen3.5-4B --limit 20
 python serve.py stop
 # phases
 bash phase1.sh

@@ -8,5 +8,6 @@ MODEL=cyankiwi/Qwen3.5-4B-AWQ-4bit   # vLLM detects the quantization from the mo
 
 python serve.py start --label awq --model "$MODEL"
 python bench.py --label awq --model "$MODEL"
+python quality.py --label awq --model "$MODEL"   # GSM8K accuracy: what did 4-bit cost?
 
 python plot.py --name phase2 bf16 awq

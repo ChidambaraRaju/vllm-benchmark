@@ -12,6 +12,10 @@ run() {
   local label=$1; shift
   python serve.py start --label "$label" --model "$MODEL" "$@"
   python bench.py --label "$label" --model "$MODEL"
+  # Only the FP8 KV cache can change the model's answers, so only it gets a GSM8K check.
+  if [ "$label" = "awq-kvfp8" ]; then
+    python quality.py --label "$label" --model "$MODEL"
+  fi
   python serve.py stop
 }
 
@@ -27,6 +31,7 @@ run awq-seqs16 --max-num-seqs 16
 run awq-mbt8k  --max-num-batched-tokens 8192
 
 # Store the KV cache in 8 bits instead of 16: about twice as many tokens fit.
+# Lower precision can change answers, so this one also runs the GSM8K check.
 run awq-kvfp8  --kv-cache-dtype fp8
 
 python plot.py --name phase3 awq awq-mem95 awq-seqs16 awq-mbt8k awq-kvfp8

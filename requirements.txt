@@ -5,3 +5,6 @@ vllm==0.22.0
 
 # Charts (plot.py)
 matplotlib
+
+# GSM8K quality check (quality.py). [api] = talk to a running server.
+lm-eval[api]

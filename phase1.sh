@@ -8,5 +8,6 @@ MODEL=Qwen/Qwen3.5-4B
 
 python serve.py start --label bf16 --model "$MODEL"
 python bench.py --label bf16 --model "$MODEL"
+python quality.py --label bf16 --model "$MODEL"   # GSM8K accuracy
 
 python plot.py --name phase1 bf16

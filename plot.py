@@ -8,6 +8,8 @@ Writes to plots/<name>/:
     sharegpt.png, prefix.png   4 panels (throughput and latency vs concurrency), one line per label
     kv_cache.png               KV cache size per label (read from results/<label>/server.log)
     summary.csv                every number in the charts
+    gsm8k.png                  GSM8K accuracy per label (only labels that ran quality.py)
+    max_users.csv              highest tested concurrency that still meets the latency targets, + GSM8K
 """
 import argparse
 import csv
@@ -22,12 +24,19 @@ import matplotlib.pyplot as plt
 RESULTS = Path("results")
 DATASETS = {"sharegpt": "ShareGPT", "prefix": "Prefix Repetition"}
 
+# Latency targets for a "good" user experience. We judge the P99 (the slowest 1% of requests),
+# not the mean, so the targets hold for nearly every user:
+#   P99 TTFT < 1 s     -> 99% of users see the first token within a second
+#   P99 TPOT < 50 ms   -> 99% of users get text at 20+ tokens/s (faster than reading speed)
+TTFT_TARGET_MS = 1000
+TPOT_TARGET_MS = 50
+
 # (title, key in the vllm bench serve JSON, y-axis label, latency target or None)
 PANELS = [
     ("Total token throughput", "total_token_throughput", "tokens/s", None),
     ("Output token throughput", "output_throughput", "tokens/s", None),
-    ("Mean time to first token (TTFT)", "mean_ttft_ms", "ms", 1000),  # target: TTFT < 1 s
-    ("Mean inter-token latency (ITL)", "mean_itl_ms", "ms", 50),      # target: < 50 ms per token
+    ("P99 time to first token (TTFT)", "p99_ttft_ms", "ms", TTFT_TARGET_MS),
+    ("P99 time per output token (TPOT)", "p99_tpot_ms", "ms", TPOT_TARGET_MS),
 ]
 
 # One fixed color per line, in this order (colorblind-checked categorical palette).
@@ -81,7 +90,7 @@ def plot_dataset(labels: list[str], dataset: str, out_dir: Path) -> None:
             ax.axhline(target, color=MUTED, linestyle="--", linewidth=1)
             ax.annotate(f"target {target} ms", xy=(0.01, target), xycoords=("axes fraction", "data"),
                         xytext=(0, 4), textcoords="offset points", fontsize=9, color=MUTED)
-        ax.set_xscale("log", base=2)  # 1, 16, 64 spread evenly
+        ax.set_xscale("log", base=2)  # 1, 8, 16, 32, 64 spread evenly
         ax.set_ylim(bottom=0)
         style(ax, title, ylabel)
 
@@ -118,9 +127,37 @@ def plot_kv_cache(labels: list[str], out_dir: Path) -> None:
     plt.close(fig)
 
 
+def gsm8k_accuracy(label: str) -> dict | None:
+    """Scores saved by quality.py, or None if this label has no GSM8K check."""
+    path = RESULTS / label / "gsm8k.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def plot_quality(labels: list[str], out_dir: Path) -> None:
+    scores = {label: gsm8k_accuracy(label) for label in labels}
+    scores = {label: s for label, s in scores.items() if s}
+    if not scores:
+        return
+    fig, ax = plt.subplots(figsize=(8, 0.6 * len(scores) + 1.5))
+    names = list(scores)[::-1]  # first label at the top
+    acc = [scores[n]["flexible_extract"] * 100 for n in names]
+    err = [scores[n]["stderr"] * 100 for n in names]
+    # Error bar = ±1 standard error. Overlapping bars mean the difference may just be noise.
+    bars = ax.barh(names, acc, xerr=err, color=COLORS[0], height=0.6,
+                   error_kw={"ecolor": MUTED, "capsize": 4})
+    ax.bar_label(bars, labels=[f"{a:.1f}%" for a in acc], padding=14, color=INK, fontsize=9)
+    style(ax, "GSM8K accuracy (5-shot, %), ± 1 standard error", "")
+    ax.grid(axis="x", color=GRID, linewidth=0.8)
+    ax.grid(axis="y", visible=False)
+    ax.set_xlim(0, 100)
+    fig.tight_layout()
+    fig.savefig(out_dir / "gsm8k.png", dpi=130)
+    plt.close(fig)
+
+
 def write_summary(labels: list[str], out_dir: Path) -> None:
     columns = ["label", "dataset", "concurrency", "total_token_throughput", "output_throughput",
-               "mean_ttft_ms", "p99_ttft_ms", "mean_itl_ms", "p99_itl_ms", "completed"]
+               "mean_ttft_ms", "p99_ttft_ms", "mean_tpot_ms", "p99_tpot_ms", "mean_itl_ms", "completed"]
     rows = []
     for label in labels:
         for dataset in DATASETS:
@@ -132,7 +169,39 @@ def write_summary(labels: list[str], out_dir: Path) -> None:
 
     # Same table on screen, lined up in columns.
     header = ["label", "dataset", "conc", "total tok/s", "out tok/s",
-              "TTFT ms", "TTFT p99", "ITL ms", "ITL p99", "done"]
+              "TTFT ms", "TTFT p99", "TPOT ms", "TPOT p99", "ITL ms", "done"]
+    widths = [max(len(str(x)) for x in col) for col in zip(header, *rows)]
+    for row in [header] + rows:
+        print("  ".join(str(x).rjust(w) for x, w in zip(row, widths)))
+
+
+def max_users(label: str, dataset: str) -> tuple[int, float] | None:
+    """Highest tested concurrency where P99 TTFT and P99 TPOT both meet their targets,
+    plus the output tokens/s at that point. None if even concurrency 1 misses a target."""
+    best = None
+    for concurrency, r in load_results(label, dataset).items():
+        if r["p99_ttft_ms"] < TTFT_TARGET_MS and r["p99_tpot_ms"] < TPOT_TARGET_MS:
+            best = (concurrency, r["output_throughput"])
+    return best
+
+
+def write_max_users(labels: list[str], out_dir: Path) -> None:
+    rows = []
+    for label in labels:
+        quality = gsm8k_accuracy(label)
+        accuracy = f"{quality['flexible_extract']:.1%}" if quality else "-"
+        for dataset in DATASETS:
+            if not load_results(label, dataset):
+                continue
+            best = max_users(label, dataset)
+            rows.append([label, dataset, best[0] if best else 0, round(best[1]) if best else 0, accuracy])
+
+    with open(out_dir / "max_users.csv", "w", newline="") as f:
+        csv.writer(f).writerows([["label", "dataset", "max_users", "output_tok_s", "gsm8k"]] + rows)
+
+    print(f"\nMax concurrent users within P99 TTFT < {TTFT_TARGET_MS} ms and P99 TPOT < {TPOT_TARGET_MS} ms")
+    print("(only the tested levels count, so the true limit is somewhere between this level and the next)")
+    header = ["label", "dataset", "max users", "out tok/s there", "GSM8K"]
     widths = [max(len(str(x)) for x in col) for col in zip(header, *rows)]
     for row in [header] + rows:
         print("  ".join(str(x).rjust(w) for x, w in zip(row, widths)))
@@ -155,7 +224,9 @@ def main() -> None:
     for dataset in DATASETS:
         plot_dataset(labels, dataset, out_dir)
     plot_kv_cache(labels, out_dir)
+    plot_quality(labels, out_dir)
     write_summary(labels, out_dir)
+    write_max_users(labels, out_dir)
     print(f"\nCharts and summary.csv written to {out_dir}/")
 
 
