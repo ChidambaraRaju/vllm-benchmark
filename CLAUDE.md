@@ -1,77 +1,70 @@
 # vLLM Benchmark — SLM Serving on a Single GPU
 
 ## Project goal
-A hands-on follow-up to the book *"Hands-on LLM Serving and Optimization"*: deploy a ~4B parameter
-small language model (SLM) with **vLLM** on a single GPU and **benchmark its inference performance**.
+A hands-on follow-up to Chapter 9 of the book *"Hands-on LLM Serving and Optimization"*: serve a ~4B
+small language model with **vLLM** on a single GPU and **benchmark it**. We follow the chapter's method
+loosely (two datasets, baseline → quantized → tuning) and adapt it where it makes sense for us.
+Design doc (local only, git-ignored): `docs/superpowers/specs/2026-11-19-simple-benchmark-design.md`.
+
+**Keep the code simple.** The user must be able to read and understand every file. A first version
+(a YAML sweep orchestrator) was replaced because it was too complicated. Don't add config layers,
+classes or features without asking.
 
 ## Hardware target
-- **20 GB MIG slice of an NVIDIA A100** (not a full GPU).
-- Size every config for this budget. In BF16 a 4B model's weights take ~8 GB, which leaves ~10 GB for
-  KV cache and activations.
-- Expect MIG limits: no P2P/NVLink, and possibly reduced profiler support (nsys/ncu) and fewer
-  `nvidia-smi` metrics per instance.
+- **20 GB MIG slice of an NVIDIA A100**, probably the **3g.20gb** profile (about 3/7 of the SMs and about
+  half the memory bandwidth). Confirm this on the box with `nvidia-smi -L`.
+- The A100 has no FP8 compute. FP8 weights or KV cache save memory but run through 16-bit math.
+- MIG limits: no P2P/NVLink, and possibly fewer profiler or `nvidia-smi` metrics.
 
-## Decisions so far
-- **Model:** `Qwen/Qwen3.5-4B` (~4.66B params, Apache-2.0) with **reasoning (thinking) enabled**.
-  - It is multimodal (image-text-to-text), but we benchmark **text only**. Turn off image inputs so the
-    vision encoder doesn't take memory or profiling time.
-  - BF16 weights are ~9.3 GB, which leaves roughly 8 GB for KV cache/state on the 20 GB slice.
-  - Reasoning gives long outputs, so the workloads are **decode-heavy**. Cap `--max-model-len` well
-    below the model's native maximum.
-- **GPU:** probably the **MIG 3g.20gb** profile on an A100-40GB, which gives about 3/7 of the SMs and about
-  half the memory bandwidth. Confirm this on the box with `nvidia-smi -L`.
-- **Runtime:** the GPU environment is itself a container, so there is no Docker-in-Docker.
-  Install vLLM directly into a venv there with `setup.sh` (uv/pip) and pin the version in
-  `requirements.txt`. It needs a recent release that supports the `qwen3_5` architecture.
-- **Load generator:** `vllm bench serve`. Add a small custom async client later only if we need it.
+## Decisions
+- **Models:** `Qwen/Qwen3.5-4B` (BF16, ~9.3 GB of weights) and `cyankiwi/Qwen3.5-4B-AWQ-4bit` (AWQ 4-bit).
+  Text only: image/video inputs are disabled. **Thinking is off.** Requests go to `/v1/completions`,
+  so no chat template is applied.
+- **Datasets** (via `vllm bench serve`):
+  - **ShareGPT:** real chats. The file is downloaded by `setup.sh` into `data/`.
+  - **Prefix Repetition:** synthetic, generated on the fly. 10 shared 512-token prefixes + a unique
+    256-token suffix per request, 256 output tokens. It tests prefix caching.
+- **Load:** 3 concurrency levels, 1 / 16 / 64 requests in flight (50 / 320 / 640 prompts).
+  `--ignore-eos` so every setup does the same amount of work.
+- **Prefix caching is always on** (the vLLM default).
+- **Metrics:** total tok/s, output tok/s, mean TTFT, mean ITL (+ P99), KV cache size from the server log.
+  Latency targets: TTFT < 1 s, ITL < 50 ms.
+- **Runtime:** the GPU environment is a container (no Docker-in-Docker). vLLM goes in a venv via
+  `setup.sh`, pinned in `requirements.txt`.
 
-## Phases (go deep before going wide; each phase ends with charts and a short write-up)
-1. **Baseline:** sweep concurrency and request rate across 2–3 workload shapes, using fixed-length
-   synthetic prompts plus one realistic prompt set.
-2. **vLLM tuning:** change one knob at a time against the baseline (`max_num_seqs`,
-   `max_num_batched_tokens`, chunked prefill, prefix caching, `gpu_memory_utilization`, CUDA graphs vs.
-   eager mode).
-3. **Quantization:** BF16 vs. FP8 vs. AWQ/INT4 weights, plus FP8 KV cache. Compare speed and memory,
-   with a light check on output quality.
+## Phases
+1. **BF16 baseline** (`phase1.sh`): label `bf16`.
+2. **Quantized** (`phase2.sh`): label `awq`, compared with `bf16`.
+3. **Tuning** (`phase3.sh`): one change at a time on the AWQ server: `awq-mem95`
+   (gpu-memory-utilization 0.95), `awq-seqs16` (max-num-seqs 16), `awq-mbt8k`
+   (max-num-batched-tokens 8192), `awq-kvfp8` (kv-cache-dtype fp8).
+   Optional extras: speculative decoding (MTP), a thinking-mode run.
 
-## GPU time budget: ~12 h total
-| Block | Budget | Notes |
-|---|---|---|
-| Setup and debugging | 1.5 h | Docker image, first server launch, smoke test |
-| Phase 1: baseline | 3 h | Full concurrency sweep on all workloads + request-rate sweep + variance repeats |
-| Phase 2: tuning | 3 h | ~6–8 configs; each one restarts the server and runs a reduced sweep |
-| Phase 3: quantization | 2.5 h | ~4 configs + a small accuracy check |
-| Buffer | 2 h | Reruns and surprises |
-
-**Goodput latency targets:** TTFT < 1 s and TPOT < 50 ms.
-
-**Implications for the code:**
-- Sweeps must be **resumable**, skipping points that already have results.
-- Support a `--smoke` mode for a tiny end-to-end check.
-- Support a `--dry-run` mode that prints the planned runs and an estimated time.
+Estimated GPU time: about 16 min per server setup, about 1.75 h for all phases (budget ~12 h).
 
 ## Code layout
 ```
-setup.sh, requirements.txt   venv + pinned vLLM install on the GPU box (uv)
-configs/server/*.yaml        vllm serve configs (args map 1:1 to CLI flags)
-configs/sweeps/*.yaml        servers x workloads x experiments (concurrency / request_rate / repeats)
-bench/run_sweep.py           orchestrator: start server -> warmup -> `vllm bench serve` per point
-bench/server.py              server lifecycle (process group, /health, prefix-cache reset)
-bench/metrics.py             polls /metrics during each run (KV usage, queue depth, preemptions)
-analysis/plot.py             results -> report/summary.{csv,md} + PNG charts
-results/<sweep>/<server>/<experiment>/<run_id>.{json,meta.json,metrics.jsonl,log}
+setup.sh, requirements.txt   venv + pinned vLLM, downloads models and ShareGPT (GPU box only)
+serve.py                     start/stop one background vLLM server (log: results/<label>/server.log)
+bench.py                     runs `vllm bench serve`: 2 datasets x 3 concurrency levels -> results/<label>/
+plot.py                      results -> plots/<name>/{sharegpt,prefix,kv_cache}.png + summary.csv
+phase1.sh phase2.sh phase3.sh   one script per phase: start server -> bench -> stop -> plot
 ```
+`bench.py` skips any result file that already exists, so re-running a phase continues where it stopped.
 
 ## Commands (on the GPU box)
 ```bash
 bash setup.sh && source .venv/bin/activate
-python -m bench.run_sweep configs/sweeps/phase1.yaml --dry-run    # plan + estimate
-python -m bench.run_sweep configs/sweeps/phase1.yaml --smoke      # tiny end-to-end check
-python -m bench.run_sweep configs/sweeps/phase1.yaml              # full run, resumable
-python -m bench.run_sweep configs/sweeps/phase1.yaml --only 'concurrency__balanced'   # filter
-python -m analysis.plot results/phase1
+# smoke test
+python serve.py start --label smoke --model Qwen/Qwen3.5-4B
+python bench.py --label smoke --model Qwen/Qwen3.5-4B --smoke
+python serve.py stop
+# phases
+bash phase1.sh
+bash phase2.sh
+bash phase3.sh
+python plot.py --name compare bf16 awq awq-kvfp8   # any custom comparison
 ```
-Phase 2/3 add more `servers:` entries with `overrides:` (or a different `model:`) in a sweep YAML.
 
 ## Working rules
 - **Do not install anything on this local machine** (Windows dev box). Code is written here and run on
@@ -81,7 +74,7 @@ Phase 2/3 add more `servers:` entries with `overrides:` (or a different `model:`
 - Agree on scope before writing code. Discuss first, then implement.
 
 ## Status
-- [ ] Define project scope (model choice, metrics, workloads, experiments)
-- [ ] Write the code
+- [x] Define project scope
+- [x] Write the code
 - [ ] Run on GPU, debug, and collect results
 - [ ] Analyze and write up findings

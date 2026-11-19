@@ -1,0 +1,108 @@
+"""Benchmark the running vLLM server with `vllm bench serve`.
+
+    python bench.py --label bf16 --model Qwen/Qwen3.5-4B          # full run
+    python bench.py --label smoke --model Qwen/Qwen3.5-4B --smoke # quick check (5 prompts)
+
+For every dataset x concurrency level, this saves one result file:
+    results/<label>/<dataset>_c<concurrency>.json
+If that file already exists, the run is skipped, so re-running after a crash continues
+where it stopped. Delete a file to redo that run.
+"""
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+BASE_URL = "http://127.0.0.1:8000"
+SHAREGPT_PATH = "data/ShareGPT_V3_unfiltered_cleaned_split.json"
+
+# How many requests are in flight at once -> how many prompts to send in total.
+# More prompts at higher concurrency, so each run lasts long enough to give stable numbers.
+PROMPTS_PER_CONCURRENCY = {1: 50, 16: 320, 64: 640}
+
+# Dataset-specific flags for `vllm bench serve`.
+DATASETS = {
+    # Real conversations. Prompt = first user message; output length = length of the original reply.
+    "sharegpt": [
+        "--dataset-name", "sharegpt",
+        "--dataset-path", SHAREGPT_PATH,
+    ],
+    # Synthetic: 10 shared 512-token prefixes + a unique 256-token suffix per request.
+    # Tests prefix caching: after the first request with a prefix, its 512 tokens are reused.
+    "prefix": [
+        "--dataset-name", "prefix_repetition",
+        "--prefix-repetition-prefix-len", "512",
+        "--prefix-repetition-suffix-len", "256",
+        "--prefix-repetition-num-prefixes", "10",
+        "--prefix-repetition-output-len", "256",
+    ],
+}
+
+
+def build_command(model: str, dataset: str, concurrency: int, num_prompts: int,
+                  out_dir: Path | None, filename: str | None) -> list[str]:
+    cmd = [
+        "vllm", "bench", "serve",
+        "--backend", "vllm",          # /v1/completions: no chat template, so no thinking
+        "--base-url", BASE_URL,
+        "--model", model,
+        "--num-prompts", str(num_prompts),
+        "--max-concurrency", str(concurrency),
+        "--request-rate", "inf",      # send the next request as soon as a slot is free
+        # A different seed per level gives different prompts, so a run can't reuse
+        # prefix-cache entries left over from the previous level.
+        "--seed", str(concurrency),
+        # Always generate the full output length, even if the model would stop earlier.
+        # This keeps the amount of work identical between BF16, AWQ and the tuning runs.
+        "--ignore-eos",
+        "--percentile-metrics", "ttft,tpot,itl,e2el",
+        "--metric-percentiles", "50,99",
+        *DATASETS[dataset],
+    ]
+    if out_dir is not None:
+        cmd += ["--save-result", "--result-dir", str(out_dir), "--result-filename", filename]
+    return cmd
+
+
+def run(cmd: list[str]) -> None:
+    print("\n$", " ".join(cmd), flush=True)
+    if subprocess.run(cmd).returncode != 0:
+        sys.exit("vllm bench serve failed (see the output above). Is the server still running?")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--label", required=True, help="results go to results/<label>/")
+    parser.add_argument("--model", required=True, help="must match the model the server is running")
+    parser.add_argument("--smoke", action="store_true", help="5 prompts at concurrency 1, always re-run")
+    args = parser.parse_args()
+
+    out_dir = Path("results") / args.label
+    out_dir.mkdir(parents=True, exist_ok=True)
+    levels = {1: 5} if args.smoke else PROMPTS_PER_CONCURRENCY
+
+    # Warmup: the first requests after startup are slower. This run's results are not saved.
+    print("=== warmup ===")
+    run(build_command(args.model, "prefix", concurrency=4, num_prompts=8, out_dir=None, filename=None))
+
+    for dataset in DATASETS:
+        for concurrency, num_prompts in levels.items():
+            filename = f"{dataset}_c{concurrency}.json"
+            if (out_dir / filename).exists() and not args.smoke:
+                print(f"=== {filename}: already done, skipping ===")
+                continue
+            print(f"=== {args.label}: {dataset}, concurrency {concurrency}, {num_prompts} prompts ===")
+            run(build_command(args.model, dataset, concurrency, num_prompts, out_dir, filename))
+
+            result = json.loads((out_dir / filename).read_text())
+            failed = num_prompts - result.get("completed", num_prompts)
+            if failed:
+                print(f"WARNING: {failed} requests failed in {filename}")
+
+    print(f"\nDone. Results are in {out_dir}/")
+
+
+if __name__ == "__main__":
+    main()

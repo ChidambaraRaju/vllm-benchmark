@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # One-time environment setup on the GPU container. Safe to re-run.
 #
-#   bash setup.sh                 # create .venv, install, download model
-#   SKIP_DOWNLOAD=1 bash setup.sh # skip the model pre-download
+#   bash setup.sh                 # create .venv, install, download models + ShareGPT
+#   SKIP_DOWNLOAD=1 bash setup.sh # skip the downloads
 #
 # Optional env vars:
 #   HF_TOKEN   Hugging Face token (avoids rate limits)
@@ -12,7 +12,6 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 VENV="${VENV:-.venv}"
-MODEL="${MODEL:-Qwen/Qwen3.5-4B}"
 PY_VERSION="${PY_VERSION:-3.12}"
 
 echo "=== GPU ==="
@@ -54,13 +53,25 @@ print(f"device: {p.name} | {p.total_memory / 2**30:.1f} GiB | {p.multi_processor
 EOF
 
 if [ "${SKIP_DOWNLOAD:-0}" != "1" ]; then
-  echo "=== pre-download $MODEL ==="
-  # Download now so the server's startup timeout doesn't include the download.
-  hf download "$MODEL"
+  echo "=== download models ==="
+  # Download now so a server start doesn't include a long download.
+  hf download Qwen/Qwen3.5-4B
+  hf download cyankiwi/Qwen3.5-4B-AWQ-4bit
+
+  echo "=== download ShareGPT dataset ==="
+  if [ ! -f data/ShareGPT_V3_unfiltered_cleaned_split.json ]; then
+    hf download anon8231489123/ShareGPT_Vicuna_unfiltered ShareGPT_V3_unfiltered_cleaned_split.json \
+      --repo-type dataset --local-dir data
+  else
+    echo "already in data/"
+  fi
 fi
 
 echo
 echo "Done. Next:"
 echo "  source $VENV/bin/activate"
-echo "  python -m bench.run_sweep configs/sweeps/phase1.yaml --dry-run"
-echo "  python -m bench.run_sweep configs/sweeps/phase1.yaml --smoke"
+echo "  # quick check (a couple of minutes):"
+echo "  python serve.py start --label smoke --model Qwen/Qwen3.5-4B"
+echo "  python bench.py --label smoke --model Qwen/Qwen3.5-4B --smoke"
+echo "  python serve.py stop"
+echo "  # then: bash phase1.sh"

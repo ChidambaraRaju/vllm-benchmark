@@ -1,5 +1,11 @@
 .venv/
 __pycache__/
 *.pyc
-results/*-smoke/
-*.tmp
+data/
+results/smoke/
+results/server.pid
+
+# Local-only reference material and planning notes (not part of the repo)
+docs/
+*.pdf
+*.ipynb
