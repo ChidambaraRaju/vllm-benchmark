@@ -7,14 +7,21 @@ For every dataset x concurrency level, this saves one result file:
     results/<label>/<dataset>_c<concurrency>.json
 If that file already exists, the run is skipped, so re-running after a crash continues
 where it stopped. Delete a file to redo that run.
+
+After each run it also saves the server's Prometheus counters (preemptions, prefix cache
+queries/hits, KV cache usage, ...) to results/<label>/metrics_<dataset>_c<concurrency>.txt.
+The counters add up from server start (warmup included), so one run's numbers = this file
+minus the previous run's file. After a restart the counters start again from zero.
 """
 import argparse
 import json
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 BASE_URL = "http://127.0.0.1:8000"
+METRICS_URL = f"{BASE_URL}/metrics"
 SHAREGPT_PATH = "data/ShareGPT_V3_unfiltered_cleaned_split.json"
 
 # How many requests are in flight at once -> how many prompts to send in total.
@@ -71,6 +78,16 @@ def run(cmd: list[str]) -> None:
         sys.exit("vllm bench serve failed (see the output above). Is the server still running?")
 
 
+def save_metrics(path: Path) -> None:
+    """Save a snapshot of the server's /metrics page. A failure only warns: the benchmark
+    result itself is already saved."""
+    try:
+        with urllib.request.urlopen(METRICS_URL, timeout=10) as r:
+            path.write_bytes(r.read())
+    except OSError as e:
+        print(f"WARNING: could not save {path.name}: {e}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -95,6 +112,7 @@ def main() -> None:
                 continue
             print(f"=== {args.label}: {dataset}, concurrency {concurrency}, {num_prompts} prompts ===")
             run(build_command(args.model, dataset, concurrency, num_prompts, out_dir, filename))
+            save_metrics(out_dir / f"metrics_{dataset}_c{concurrency}.txt")
 
             result = json.loads((out_dir / filename).read_text())
             failed = num_prompts - result.get("completed", num_prompts)

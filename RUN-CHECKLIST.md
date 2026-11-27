@@ -13,6 +13,12 @@ bash setup.sh
 - [ ] Sanity check prints about **19.5 GiB and 42 SMs**. Different numbers = different profile:
       update CLAUDE.md and expect different results.
 - [ ] If the home folder isn't persistent, `export HF_HOME=/persistent/path` **before** `setup.sh`.
+- [ ] Save the environment for the write-up's "Setup" section (MIG profile, driver, CUDA, all versions):
+```bash
+source .venv/bin/activate
+mkdir -p results
+{ nvidia-smi -L; nvidia-smi; uv pip freeze; } > results/environment.txt
+```
 
 ## 2. Smoke test (~10 min)
 ```bash
@@ -29,6 +35,8 @@ python -c "import json; d=json.load(open('results/smoke/prefix_c1.json')); print
 ```
 - [ ] No `WARNING: N requests failed`.
 - [ ] **None of the six values is `None`.** A `None` = vLLM renamed a field: fix `plot.py` before the phases.
+- [ ] `results/smoke/metrics_prefix_c1.txt` exists, and `grep -iE "preempt|prefix_cache" results/smoke/metrics_prefix_c1.txt`
+      shows counters. Note their exact names for the analysis later.
 - [ ] Output tok/s at c=1 roughly **90**. Note how far off it is either way.
 
 ```bash
@@ -45,6 +53,7 @@ python serve.py stop
 - [ ] `plots/smoke/` has 4 PNGs + 2 CSVs.
 
 ## 3. The one thing to watch live
+(The counters are saved after every run anyway; this is just to see it happen.)
 During **bf16, Prefix Repetition, c=64** (end of phase 1), in a second tmux window:
 ```bash
 grep "KV cache usage" results/bf16/server.log | tail -3
