@@ -102,7 +102,7 @@ def plot_dataset(labels: list[str], dataset: str, out_dir: Path) -> None:
 
     handles, names = axes[0][0].get_legend_handles_labels()
     fig.legend(handles, names, loc="upper center", ncol=len(names), frameon=False)
-    fig.suptitle(f"{DATASETS[dataset]}: Qwen3.5-4B on A100 MIG 3g.20gb", y=0.995, fontsize=13)
+    fig.suptitle(f"{DATASETS[dataset]}: Qwen3-4B-Instruct-2507 on A100 MIG 3g.20gb", y=0.995, fontsize=13)
     fig.tight_layout(rect=(0, 0, 1, 0.94))
     fig.savefig(out_dir / f"{dataset}.png", dpi=130)
     plt.close(fig)

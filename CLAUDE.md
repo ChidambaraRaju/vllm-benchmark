@@ -17,9 +17,13 @@ classes or features without asking.
 - MIG limits: no P2P/NVLink, and possibly fewer profiler or `nvidia-smi` metrics.
 
 ## Decisions
-- **Models:** `Qwen/Qwen3.5-4B` (BF16, ~9.3 GB of weights) and `cyankiwi/Qwen3.5-4B-AWQ-4bit` (AWQ 4-bit).
-  Text only: image/video inputs are disabled. **Thinking is off.** Requests go to `/v1/completions`,
-  so no chat template is applied.
+- **Models:** `Qwen/Qwen3-4B-Instruct-2507` (BF16, ~8 GB of weights) and
+  `cyankiwi/Qwen3-4B-Instruct-2507-AWQ-4bit` (AWQ 4-bit). A plain transformer (every layer is full
+  attention, GQA with 8 KV heads), text only, and the Instruct-2507 variant has **no thinking mode**.
+  KV cache = 2 x 36 layers x 8 KV heads x 128 head dim x 2 bytes = **144 KiB per token** (BF16).
+  Requests go to `/v1/completions`, so no chat template is applied.
+  - We first picked Qwen3.5-4B, then switched: it is a hybrid model (mostly Gated DeltaNet layers with
+    a fixed-size state), so the KV-cache experiments in Phases 2-3 would show little.
 - **Datasets** (via `vllm bench serve`):
   - **ShareGPT:** real chats. The file is downloaded by `setup.sh` into `data/`.
   - **Prefix Repetition:** synthetic, generated on the fly. 10 shared 512-token prefixes + a unique
@@ -41,7 +45,7 @@ classes or features without asking.
 3. **Tuning** (`phase3.sh`): one change at a time on the AWQ server: `awq-mem95`
    (gpu-memory-utilization 0.95), `awq-seqs16` (max-num-seqs 16), `awq-mbt8k`
    (max-num-batched-tokens 8192), `awq-kvfp8` (kv-cache-dtype fp8).
-   Optional extras: speculative decoding (MTP), a thinking-mode run.
+   Optional extra: speculative decoding (n-gram, or a small Qwen3 draft model; this model has no MTP heads).
 
 Estimated GPU time: about 22 min per server setup, about 2.25 h for all phases (budget ~12 h).
 
@@ -61,9 +65,9 @@ writeup-notes.md             what to highlight in the write-up for inference eng
 ```bash
 bash setup.sh && source .venv/bin/activate
 # smoke test
-python serve.py start --label smoke --model Qwen/Qwen3.5-4B
-python bench.py --label smoke --model Qwen/Qwen3.5-4B --smoke
-python quality.py --label smoke --model Qwen/Qwen3.5-4B --limit 20
+python serve.py start --label smoke --model Qwen/Qwen3-4B-Instruct-2507
+python bench.py --label smoke --model Qwen/Qwen3-4B-Instruct-2507 --smoke
+python quality.py --label smoke --model Qwen/Qwen3-4B-Instruct-2507 --limit 20
 python serve.py stop
 # phases
 bash phase1.sh

@@ -1,4 +1,4 @@
-# Serving engine. vLLM added Qwen3.5 (qwen3_5) support in v0.17.0.
+# Serving engine. Qwen3 (model type qwen3) is supported by any recent vLLM.
 # Pin an exact version so every session on the GPU box gets the same stack.
 # If this version gives trouble, change it here and re-run setup.sh.
 vllm==0.22.0

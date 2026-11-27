@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 trap 'python serve.py stop' EXIT   # always stop the server, even if something fails
 
-MODEL=Qwen/Qwen3.5-4B
+MODEL=Qwen/Qwen3-4B-Instruct-2507
 
 python serve.py start --label bf16 --model "$MODEL"
 python bench.py --label bf16 --model "$MODEL"

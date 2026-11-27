@@ -1,7 +1,7 @@
 """Start or stop a vLLM server in the background.
 
-    python serve.py start --label bf16 --model Qwen/Qwen3.5-4B
-    python serve.py start --label awq-mem95 --model cyankiwi/Qwen3.5-4B-AWQ-4bit --gpu-memory-utilization 0.95
+    python serve.py start --label bf16 --model Qwen/Qwen3-4B-Instruct-2507
+    python serve.py start --label awq-mem95 --model cyankiwi/Qwen3-4B-Instruct-2507-AWQ-4bit --gpu-memory-utilization 0.95
     python serve.py stop
 
 Any extra flags after --label/--model are passed straight to `vllm serve`.
@@ -25,7 +25,6 @@ STARTUP_TIMEOUT_S = 20 * 60  # model download (if not cached) + load + compile +
 COMMON_FLAGS = [
     "--port", str(PORT),
     "--max-model-len", "8192",                         # well below the native max; we don't need long context
-    "--limit-mm-per-prompt", '{"image": 0, "video": 0}',  # text only: don't load the vision encoder
     "--seed", "0",
 ]
 

@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 trap 'python serve.py stop' EXIT   # always stop the server, even if something fails
 
-MODEL=cyankiwi/Qwen3.5-4B-AWQ-4bit   # vLLM detects the quantization from the model files
+MODEL=cyankiwi/Qwen3-4B-Instruct-2507-AWQ-4bit   # vLLM detects the quantization from the model files
 
 python serve.py start --label awq --model "$MODEL"
 python bench.py --label awq --model "$MODEL"

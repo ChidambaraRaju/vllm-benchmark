@@ -23,28 +23,34 @@ max tokens/s per request ≈ memory bandwidth / bytes of weights
 ```
 - A100-40GB: ~1.55 TB/s. The 3g.20gb slice gets about half: ~0.75 TB/s (check this on the box).
 - Use the real weight size from the server log (`Model loading took X GiB`), not the parameter count.
-- BF16 at ~9 GB → roughly 80 tok/s at concurrency 1. AWQ should be noticeably faster, but not the full 4×:
-  embeddings and some layers often stay 16-bit, and dequantizing has a cost.
+- BF16 at ~8 GB → roughly 90 tok/s at concurrency 1. AWQ should be noticeably faster, but not the full 4×:
+  embeddings (tied, ~0.4B params here) and some layers often stay 16-bit, and dequantizing has a cost.
 
 **Prefill is compute bound.** Roughly `2 × parameters` FLOPs per prompt token:
-- 4.66B params → ~9.3 GFLOP per token. A 3g slice has ~3/7 of 312 TFLOPS (BF16) ≈ 130 TFLOPS.
-- Ideal ceiling is about 14k prompt tok/s; reality will be well below. Say why.
+- 4.0B params → ~8 GFLOP per token. A 3g slice has ~3/7 of 312 TFLOPS (BF16) ≈ 130 TFLOPS.
+- Ideal ceiling is about 16k prompt tok/s; reality will be well below. Say why.
 
 **A prediction worth testing: AWQ's advantage should shrink at high concurrency.** AWQ is W4A16:
 the weights are 4-bit, but the math is still 16-bit. At concurrency 1 the bottleneck is reading
 weights, so 4-bit helps a lot. At concurrency 64 the GPU is busier computing, so the gain narrows
 and could even reverse. Show it on the throughput chart. This is a classic interview topic.
 
-## 3. Explain the memory story (KV cache + the hybrid model)
-- KV cache per token (standard attention) = `2 (K and V) × attention layers × KV heads × head dim × bytes`.
-  Work it out from the model's `config.json` and compare it with the `GPU KV cache size` line in the log.
-- **Qwen3.5 is a hybrid model.** Most layers use linear attention (Gated DeltaNet), which keeps a
-  **fixed-size state per request** instead of a cache that grows with every token. Only some layers
-  use full attention with a normal KV cache.
-  - Check `config.json` for the layer pattern, and how vLLM reports cache size for it.
-  - What this means: memory per request grows much more slowly with context than in the book's Qwen3-14B,
-    so the book's point that KV cache limits concurrency may not apply in the same way. Whatever you
-    find, explain it. **This is the most original part of the project.**
+## 3. Explain the memory story (KV cache)
+- KV cache per token = `2 (K and V) × layers × KV heads × head dim × bytes`.
+  For Qwen3-4B: 2 × 36 × 8 × 128 × 2 = **144 KiB per token** in BF16 (72 KiB with an FP8 cache).
+  Compare it with the `GPU KV cache size` line in the server log.
+- **Estimate the capacity before running** (rough; fix it with the real numbers from the log):
+  - Budget = 0.90 × ~19.5 GiB ≈ 17.6 GiB. Minus weights, minus ~1–2 GiB for activations and CUDA graphs.
+  - BF16: 17.6 − 7.5 (weights) − ~1.5 ≈ 8.5 GiB → **~60k tokens**.
+  - AWQ: weights ~2.5–3 GiB → ~13 GiB → **~95k tokens**.
+  - Demand at 64 users on Prefix Repetition: 64 × (768 + 256) ≈ 65k tokens without sharing,
+    ~38k with the 10 shared prefixes cached. So **BF16 at 64 users is near the edge**, and AWQ
+    has room. Check the logs for preemptions to see whether this held.
+- **Why a plain transformer.** We first picked Qwen3.5-4B, a hybrid model: most of its layers are
+  linear attention (Gated DeltaNet) with a fixed-size state per request, so the KV cache would hardly
+  be a limit and the memory experiments would show little. Qwen3-4B has the same architecture family
+  as the book's Qwen3-14B, so the chapter's reasoning carries over directly. One sentence on this choice
+  in the write-up shows you think about the architecture before benchmarking.
 - Phase 2: how much memory AWQ frees, and how much bigger the KV cache gets (`kv_cache.png`).
 
 ## 4. For each phase: hypothesis → result → explanation
@@ -73,7 +79,7 @@ Mention these briefly (they show rigor):
   concurrency level so the prefix cache doesn't leak between runs.
 - `--ignore-eos` so every setup generates exactly the same number of tokens.
 - Repeat 1–2 key runs and report the spread (e.g. "±3% run to run").
-- **Limitations:** no thinking mode, synthetic prefix data, one MIG profile, P99 from a few hundred requests.
+- **Limitations:** a non-thinking model (no reasoning traces), synthetic prefix data, one MIG profile, P99 from a few hundred requests.
 
 ## 6. End with a decision, in numbers
 - **Max users** per setup (`max_users.csv`): "BF16: 16 users, AWQ: 32 users within the targets".
@@ -87,7 +93,7 @@ Mention these briefly (they show rigor):
 - How do continuous batching and PagedAttention raise throughput?
 - Why does AWQ speed things up, and when wouldn't it? Weight-only vs weight+activation quantization?
 - Why not tensor parallelism here? (one slice, and MIG has no NVLink)
-- What would you try next? Speculative decoding (Qwen3.5 has MTP heads), prefix-aware routing across
+- What would you try next? Speculative decoding (n-gram or a small Qwen3 draft model), prefix-aware routing across
   replicas, prefill/decode disaggregation, LMCache for long shared contexts.
 
 ## 8. Presentation

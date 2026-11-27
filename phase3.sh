@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 trap 'python serve.py stop' EXIT   # always stop the server, even if something fails
 
-MODEL=cyankiwi/Qwen3.5-4B-AWQ-4bit
+MODEL=cyankiwi/Qwen3-4B-Instruct-2507-AWQ-4bit
 
 # run LABEL [extra vllm serve flags...]
 run() {

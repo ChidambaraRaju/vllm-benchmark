@@ -1,6 +1,6 @@
 """Check output quality on GSM8K (grade-school math) against the running vLLM server.
 
-    python quality.py --label awq --model cyankiwi/Qwen3.5-4B-AWQ-4bit
+    python quality.py --label awq --model cyankiwi/Qwen3-4B-Instruct-2507-AWQ-4bit
 
 Uses EleutherAI's lm-evaluation-harness, the standard tool behind most published GSM8K scores:
   - all 1,319 test questions, each shown after 5 solved example problems ("5-shot")

@@ -55,8 +55,8 @@ EOF
 if [ "${SKIP_DOWNLOAD:-0}" != "1" ]; then
   echo "=== download models ==="
   # Download now so a server start doesn't include a long download.
-  hf download Qwen/Qwen3.5-4B
-  hf download cyankiwi/Qwen3.5-4B-AWQ-4bit
+  hf download Qwen/Qwen3-4B-Instruct-2507
+  hf download cyankiwi/Qwen3-4B-Instruct-2507-AWQ-4bit
 
   echo "=== download ShareGPT dataset ==="
   if [ ! -f data/ShareGPT_V3_unfiltered_cleaned_split.json ]; then
@@ -71,8 +71,8 @@ echo
 echo "Done. Next:"
 echo "  source $VENV/bin/activate"
 echo "  # quick check (a couple of minutes):"
-echo "  python serve.py start --label smoke --model Qwen/Qwen3.5-4B"
-echo "  python bench.py --label smoke --model Qwen/Qwen3.5-4B --smoke"
-echo "  python quality.py --label smoke --model Qwen/Qwen3.5-4B --limit 20"
+echo "  python serve.py start --label smoke --model Qwen/Qwen3-4B-Instruct-2507"
+echo "  python bench.py --label smoke --model Qwen/Qwen3-4B-Instruct-2507 --smoke"
+echo "  python quality.py --label smoke --model Qwen/Qwen3-4B-Instruct-2507 --limit 20"
 echo "  python serve.py stop"
 echo "  # then: bash phase1.sh"

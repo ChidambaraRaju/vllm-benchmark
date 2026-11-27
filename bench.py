@@ -1,7 +1,7 @@
 """Benchmark the running vLLM server with `vllm bench serve`.
 
-    python bench.py --label bf16 --model Qwen/Qwen3.5-4B          # full run
-    python bench.py --label smoke --model Qwen/Qwen3.5-4B --smoke # quick check (5 prompts)
+    python bench.py --label bf16 --model Qwen/Qwen3-4B-Instruct-2507          # full run
+    python bench.py --label smoke --model Qwen/Qwen3-4B-Instruct-2507 --smoke # quick check (5 prompts)
 
 For every dataset x concurrency level, this saves one result file:
     results/<label>/<dataset>_c<concurrency>.json
@@ -44,7 +44,7 @@ def build_command(model: str, dataset: str, concurrency: int, num_prompts: int,
                   out_dir: Path | None, filename: str | None) -> list[str]:
     cmd = [
         "vllm", "bench", "serve",
-        "--backend", "vllm",          # /v1/completions: no chat template, so no thinking
+        "--backend", "vllm",          # /v1/completions: raw prompts, no chat template
         "--base-url", BASE_URL,
         "--model", model,
         "--num-prompts", str(num_prompts),
