@@ -3,6 +3,7 @@
 # Compare every run against Phase 2's `awq` results.
 set -euo pipefail
 cd "$(dirname "$0")"
+source .venv/bin/activate          # the venv made by setup.sh (vllm, lm_eval, matplotlib)
 trap 'python serve.py stop' EXIT   # always stop the server, even if something fails
 
 MODEL=cyankiwi/Qwen3-4B-Instruct-2507-AWQ-4bit

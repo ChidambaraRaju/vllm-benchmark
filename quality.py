@@ -9,6 +9,7 @@ Uses EleutherAI's lm-evaluation-harness, the standard tool behind most published
 It sends requests to our server, so it needs no extra GPU memory.
 
 Saves results/<label>/gsm8k.json. Skips the run if that file already exists.
+Every question with the model's answer is in results/<label>/gsm8k_raw/.../samples_gsm8k_*.jsonl.
 """
 import argparse
 import json
@@ -39,6 +40,7 @@ def main() -> None:
         "--model_args", f"model={args.model},base_url={BASE_URL},num_concurrent=32,max_retries=3",
         "--tasks", "gsm8k",
         "--output_path", str(raw_dir),
+        "--log_samples",                  # also save every prompt + answer (samples_gsm8k_*.jsonl), for debugging
         "--seed", "0",
     ]
     if args.limit:

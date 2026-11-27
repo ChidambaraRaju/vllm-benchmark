@@ -2,6 +2,7 @@
 # Phase 1: BF16 baseline. vLLM defaults (plus the common flags in serve.py).
 set -euo pipefail
 cd "$(dirname "$0")"
+source .venv/bin/activate          # the venv made by setup.sh (vllm, lm_eval, matplotlib)
 trap 'python serve.py stop' EXIT   # always stop the server, even if something fails
 
 MODEL=Qwen/Qwen3-4B-Instruct-2507

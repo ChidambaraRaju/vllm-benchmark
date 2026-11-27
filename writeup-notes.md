@@ -45,7 +45,8 @@ and could even reverse. Show it on the throughput chart. This is a classic inter
   - AWQ: weights ~2.5–3 GiB → ~13 GiB → **~95k tokens**.
   - Demand at 64 users on Prefix Repetition: 64 × (768 + 256) ≈ 65k tokens without sharing,
     ~38k with the 10 shared prefixes cached. So **BF16 at 64 users is near the edge**, and AWQ
-    has room. Check the logs for preemptions to see whether this held.
+    has room. Check the periodic `GPU KV cache usage` / `Waiting` line in server.log
+    (and `curl -s localhost:8000/metrics | grep preempt`) to see whether this held.
 - **Why a plain transformer.** We first picked Qwen3.5-4B, a hybrid model: most of its layers are
   linear attention (Gated DeltaNet) with a fixed-size state per request, so the KV cache would hardly
   be a limit and the memory experiments would show little. Qwen3-4B has the same architecture family
@@ -70,7 +71,7 @@ because the cache was never full at 64 users" shows understanding.
 **Phase 3 (tuning)**: one line each on what the knob does inside the scheduler:
 - `max-num-seqs`: caps the batch. Lower TPOT, more queueing (TTFT).
 - `max-num-batched-tokens`: how much prefill fits in one step (chunked prefill). Trades TTFT against ITL.
-- `gpu-memory-utilization`: KV cache size. Only matters if the cache was full (check the logs for preemptions).
+- `gpu-memory-utilization`: KV cache size. Only matters if the cache was full (KV cache usage near 100% with `Waiting > 0` in server.log, or the preemption counter in `/metrics`).
 - `kv-cache-dtype fp8`: twice the cache capacity. The A100 has no FP8 math, so expect memory gains, not speed.
 
 ## 5. Show the numbers are trustworthy

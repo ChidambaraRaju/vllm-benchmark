@@ -47,7 +47,8 @@ def start(label: str, model: str, extra_flags: list[str]) -> None:
     print("Starting:", " ".join(cmd))
     print("Log:     ", log_path)
 
-    log_file = open(log_path, "w")
+    # Append, so a re-run after a crash keeps the earlier log (plot.py reads the first KV cache line).
+    log_file = open(log_path, "a")
     # start_new_session=True puts vLLM and its worker processes in their own group,
     # so `stop` can kill all of them at once.
     proc = subprocess.Popen(cmd, stdout=log_file, stderr=subprocess.STDOUT, start_new_session=True)

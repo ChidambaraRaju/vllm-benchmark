@@ -157,7 +157,8 @@ def plot_quality(labels: list[str], out_dir: Path) -> None:
 
 def write_summary(labels: list[str], out_dir: Path) -> None:
     columns = ["label", "dataset", "concurrency", "total_token_throughput", "output_throughput",
-               "mean_ttft_ms", "p99_ttft_ms", "mean_tpot_ms", "p99_tpot_ms", "mean_itl_ms", "completed"]
+               "mean_ttft_ms", "p99_ttft_ms", "mean_tpot_ms", "p99_tpot_ms", "mean_itl_ms", "p99_itl_ms",
+               "completed"]
     rows = []
     for label in labels:
         for dataset in DATASETS:
@@ -169,7 +170,7 @@ def write_summary(labels: list[str], out_dir: Path) -> None:
 
     # Same table on screen, lined up in columns.
     header = ["label", "dataset", "conc", "total tok/s", "out tok/s",
-              "TTFT ms", "TTFT p99", "TPOT ms", "TPOT p99", "ITL ms", "done"]
+              "TTFT ms", "TTFT p99", "TPOT ms", "TPOT p99", "ITL ms", "ITL p99", "done"]
     widths = [max(len(str(x)) for x in col) for col in zip(header, *rows)]
     for row in [header] + rows:
         print("  ".join(str(x).rjust(w) for x, w in zip(row, widths)))

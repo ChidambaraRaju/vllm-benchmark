@@ -2,6 +2,7 @@
 # Phase 2: the same benchmark on the AWQ 4-bit model, compared with Phase 1's BF16 results.
 set -euo pipefail
 cd "$(dirname "$0")"
+source .venv/bin/activate          # the venv made by setup.sh (vllm, lm_eval, matplotlib)
 trap 'python serve.py stop' EXIT   # always stop the server, even if something fails
 
 MODEL=cyankiwi/Qwen3-4B-Instruct-2507-AWQ-4bit   # vLLM detects the quantization from the model files
