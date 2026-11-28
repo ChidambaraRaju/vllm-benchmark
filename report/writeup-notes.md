@@ -21,14 +21,14 @@ Write the estimate down **before** looking at results, then explain any gap.
 ```
 max tokens/s per request ≈ memory bandwidth / bytes of weights
 ```
-- A100-40GB: ~1.55 TB/s. The 3g.20gb slice gets about half: ~0.75 TB/s (check this on the box).
+- A100-40GB: ~1.55 TB/s. The 3g.20gb slice gets half: ~0.78 TB/s (confirmed: see `machine.md`).
 - Use the real weight size from the server log (`Model loading took X GiB`), not the parameter count.
 - BF16 at ~8 GB → roughly 90 tok/s at concurrency 1. AWQ should be noticeably faster, but not the full 4×:
   embeddings (tied, ~0.4B params here) and some layers often stay 16-bit, and dequantizing has a cost.
 
 **Prefill is compute bound.** Roughly `2 × parameters` FLOPs per prompt token:
-- 4.0B params → ~8 GFLOP per token. A 3g slice has ~3/7 of 312 TFLOPS (BF16) ≈ 130 TFLOPS.
-- Ideal ceiling is about 16k prompt tok/s; reality will be well below. Say why.
+- 4.0B params → ~8 GFLOP per token. The 3g slice has 42 of the A100's 108 SMs: 42/108 × 312 TFLOPS (BF16) ≈ 121 TFLOPS.
+- Ideal ceiling is about 15k prompt tok/s; reality will be well below. Say why.
 
 **A prediction worth testing: AWQ's advantage should shrink at high concurrency.** AWQ is W4A16:
 the weights are 4-bit, but the math is still 16-bit. At concurrency 1 the bottleneck is reading
@@ -68,7 +68,7 @@ because the cache was never full at 64 users" shows understanding.
 - Is the accuracy difference real? GSM8K has 1,319 questions, so the standard error is ~1.3 points.
   A difference under ~3 points is probably noise. Say so.
 
-**Phase 3 (tuning)**: one line each on what the knob does inside the scheduler:
+**Phase 4 (tuning)**: one line each on what the knob does inside the scheduler:
 - `max-num-seqs`: caps the batch. Lower TPOT, more queueing (TTFT).
 - `max-num-batched-tokens`: how much prefill fits in one step (chunked prefill). Trades TTFT against ITL.
 - `gpu-memory-utilization`: KV cache size. Only matters if the cache was full (KV cache usage near 100% with `Waiting > 0` in server.log, or the preemption counter in `/metrics`).
@@ -81,6 +81,25 @@ Mention these briefly (they show rigor):
 - `--ignore-eos` so every setup generates exactly the same number of tokens.
 - Repeat 1–2 key runs and report the spread (e.g. "±3% run to run").
 - **Limitations:** a non-thinking model (no reasoning traces), synthetic prefix data, one MIG profile, P99 from a few hundred requests.
+
+**Two measurement pitfalls we found (worth a paragraph: they show you question your own numbers):**
+1. **The opening burst.** `vllm bench serve --max-concurrency N --request-rate inf` sends all N requests
+   at the same moment at the start of every run. They queue for their first token, and they are 5-10% of
+   each run, so they *are* the P99. Check on w8a8: every request in the P99 TTFT tail was a burst
+   request. Without them, P99 TTFT was 2-8x lower (ShareGPT, 64 users, BF16: 1,411 -> 228 ms), and
+   every setup met the targets at 64 users. Our first "max users" table (32/16) came entirely from the
+   burst. Fix: per-request data (`--save-detailed`) and a steady-state P99 that skips each run's first N
+   requests (`plot.py`).
+2. **Lockstep arrivals in Prefix Repetition.** Every request generates exactly 256 tokens, so requests
+   that start in the same step finish in the same step, and their replacements start together again,
+   for the whole run. 80% of gaps between request starts were under 2 ms (median 0.4 ms), in groups of
+   up to 14. ShareGPT spreads out by itself, because reply lengths vary from 4 to 1,328 tokens (median
+   gap 75 ms). Same prefill work per second (about 2k tokens/s for both), but Prefix Repetition's
+   steady-state TTFT is 3-4x higher (BF16 V1, 64 users: mean 479 vs 114 ms, P99 753 vs 227 ms).
+   It's the burst effect again, except it never ends. Consequences: treat **ShareGPT as the main TTFT
+   and max-users result**; Prefix Repetition's TTFT is still fair *between* models (same pattern for
+   all) but pessimistic in absolute terms. A possible fix: random (Poisson) arrivals with
+   `--request-rate`, which breaks the lockstep.
 
 ## 6. End with a decision, in numbers
 - **Max users** per setup (`max_users.csv`): "BF16: 16 users, AWQ: 32 users within the targets".

@@ -1,6 +1,8 @@
 # Serving engine. Qwen3 (model type qwen3) is supported by any recent vLLM.
 # Pin an exact version so every session on the GPU box gets the same stack.
 # If this version gives trouble, change it here and re-run setup.sh.
+# setup.sh installs the CUDA 12.9 build of this version (wheels.vllm.ai/<version>/cu129), since
+# the box's driver only supports CUDA 12.4. Check that build exists before changing the version.
 vllm==0.22.0
 
 # Charts (plot.py)

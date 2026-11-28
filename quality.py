@@ -53,18 +53,22 @@ def main() -> None:
     latest = max(raw_dir.rglob("results_*.json"), key=lambda p: p.stat().st_mtime)
     scores = json.loads(latest.read_text())["results"]["gsm8k"]
     summary = {
-        # strict-match: the answer must use the "#### <number>" format the examples show
+        # strict-match: the first "#### <number>" in the answer, the format the examples show.
+        # This is the score we report: some models (AWQ especially) keep writing after the answer,
+        # and flexible-extract then picks up a number from that extra text.
         "strict_match": scores["exact_match,strict-match"],
+        "strict_stderr": scores["exact_match_stderr,strict-match"],
         # flexible-extract: takes the last number in the answer, whatever the format
         "flexible_extract": scores["exact_match,flexible-extract"],
-        "stderr": scores["exact_match_stderr,flexible-extract"],
+        "flexible_stderr": scores["exact_match_stderr,flexible-extract"],
         "num_questions": args.limit or 1319,
     }
     if args.limit:
         print("Quick test (--limit), not saving:", summary)
         return
     out_file.write_text(json.dumps(summary, indent=2))
-    print(f"GSM8K accuracy: {summary['flexible_extract']:.1%} (± {summary['stderr']:.1%}), saved to {out_file}")
+    print(f"GSM8K accuracy (strict-match): {summary['strict_match']:.1%} (± {summary['strict_stderr']:.1%}), "
+          f"saved to {out_file}")
 
 
 if __name__ == "__main__":

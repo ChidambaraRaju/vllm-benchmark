@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source .venv/bin/activate          # the venv made by setup.sh (vllm, lm_eval, matplotlib)
+export no_proxy=localhost,127.0.0.1 NO_PROXY=localhost,127.0.0.1   # cluster proxy must not handle local requests
 trap 'python serve.py stop' EXIT   # always stop the server, even if something fails
 
 MODEL=Qwen/Qwen3-4B-Instruct-2507

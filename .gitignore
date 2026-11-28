@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 data/
 results/smoke/
+plots/smoke/
 results/server.pid
 results/*/gsm8k_raw/
 

@@ -39,8 +39,13 @@ fi
 source "$VENV/bin/activate"
 
 echo "=== install ==="
-# --torch-backend=auto picks the PyTorch CUDA build that matches the installed driver.
-uv pip install -r requirements.txt --torch-backend=auto
+# The box's driver (550) supports CUDA up to 12.4. The default PyPI vLLM/torch builds are
+# CUDA 13 (needs driver >= 580), so we use vLLM's CUDA 12.9 build and the matching torch.
+# CUDA 12.x programs normally run on any 12.x driver (NVIDIA's minor-version compatibility).
+# With driver >= 580 you can go back to: uv pip install -r requirements.txt --torch-backend=auto
+VLLM_VERSION=$(sed -n 's/^vllm==//p' requirements.txt)
+uv pip install -r requirements.txt --torch-backend=cu129 \
+  --extra-index-url "https://wheels.vllm.ai/${VLLM_VERSION}/cu129"
 
 echo "=== sanity check ==="
 python - <<'EOF'
@@ -57,6 +62,7 @@ if [ "${SKIP_DOWNLOAD:-0}" != "1" ]; then
   # Download now so a server start doesn't include a long download.
   hf download Qwen/Qwen3-4B-Instruct-2507
   hf download cyankiwi/Qwen3-4B-Instruct-2507-AWQ-4bit
+  hf download RedHatAI/Qwen3-4B-Instruct-2507-quantized.w8a8
 
   echo "=== download ShareGPT dataset ==="
   if [ ! -f data/ShareGPT_V3_unfiltered_cleaned_split.json ]; then

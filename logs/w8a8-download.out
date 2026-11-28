@@ -1,0 +1,32 @@
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Downloading 'model-00001-of-00002.safetensors' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/34b2003ac6a37383b2534a5e58835b7f7906950baa2a5e9a44f7c3cdc0a3c0b6.incomplete'
+Downloading 'config.json' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/12279bf796ab40f728eaea3b2e001c23cca10146.incomplete'
+Downloading '.gitattributes' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/52373fe24473b1aa44333d318f578ae6bf04b49b.incomplete'
+Downloading 'merges.txt' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/31349551d90c7606f325fe0f11bbb8bd5fa0d7c7.incomplete'
+Downloading 'chat_template.jinja' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/70adff8a08fb31e0636f618564838d4bf3c05286.incomplete'
+Downloading 'generation_config.json' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/3dd2c545b96b4d51586680d7bb27fdca5c90dfe9.incomplete'
+Downloading 'README.md' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/f2aa81c2e2bba2592c0a01269d8b3742fd7f5dfa.incomplete'
+Downloading 'added_tokens.json' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/b54f9135e44c1e81047e8d05cb027af8bc039eed.incomplete'
+Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/52373fe24473b1aa44333d318f578ae6bf04b49b
+Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/3dd2c545b96b4d51586680d7bb27fdca5c90dfe9
+Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/12279bf796ab40f728eaea3b2e001c23cca10146
+Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/70adff8a08fb31e0636f618564838d4bf3c05286
+Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/b54f9135e44c1e81047e8d05cb027af8bc039eed
+Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/f2aa81c2e2bba2592c0a01269d8b3742fd7f5dfa
+Downloading 'model-00002-of-00002.safetensors' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/67bf7b57768c80394b5933cefcc5054fb2f4f5e3ee545880977d946ff03ffc75.incomplete'
+Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/31349551d90c7606f325fe0f11bbb8bd5fa0d7c7
+Downloading 'model.safetensors.index.json' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/7fefe51a2a568e4d461baef871cb8900559d6dc3.incomplete'
+Downloading 'special_tokens_map.json' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/ac23c0aaa2434523c494330aeb79c58395378103.incomplete'
+Downloading 'tokenizer.json' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4.incomplete'
+Downloading 'recipe.yaml' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/bec853b7acd31a0b64993bd64d487cb13c363616.incomplete'
+Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/7fefe51a2a568e4d461baef871cb8900559d6dc3
+Fetching 15 files:  53%|█████▎    | 8/15 [00:03<00:02,  2.39it/s]Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/ac23c0aaa2434523c494330aeb79c58395378103
+Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/bec853b7acd31a0b64993bd64d487cb13c363616
+Downloading 'tokenizer_config.json' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/c9fc12215bad2b9d91ad3289720ddf9839515072.incomplete'
+Downloading 'vocab.json' to '/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/4783fe10ac3adce15ac8f358ef5462739852c569.incomplete'
+Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/c9fc12215bad2b9d91ad3289720ddf9839515072
+Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/4783fe10ac3adce15ac8f358ef5462739852c569
+Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4
+Fetching 15 files:  87%|████████▋ | 13/15 [00:19<00:03,  1.54s/it]Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/67bf7b57768c80394b5933cefcc5054fb2f4f5e3ee545880977d946ff03ffc75
+Fetching 15 files:  93%|█████████▎| 14/15 [00:49<00:03,  3.54s/it]Download complete. Moving file to /home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/blobs/34b2003ac6a37383b2534a5e58835b7f7906950baa2a5e9a44f7c3cdc0a3c0b6
+Fetching 15 files: 100%|██████████| 15/15 [01:19<00:00,  5.27s/it]Fetching 15 files: 100%|██████████| 15/15 [01:19<00:00,  5.27s/it]
+/home/aikosh/.cache/huggingface/hub/models--RedHatAI--Qwen3-4B-Instruct-2507-quantized.w8a8/snapshots/31ec5013b3319d7ba82b2a354d6e48b376204dd3
