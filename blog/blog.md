@@ -12,11 +12,12 @@ and benchmarked three versions of it under 1 to 128 concurrent users: **BF16**, 
   advantage **shrinks with load and is gone at 128 users**. Its prefill is slower than BF16's, and it
   costs **5.5 points on GSM8K**.
 - **W8A8 wins from 64 users up**: +24% throughput over AWQ and +23% over BF16 at 128 users, the lowest
-  latency at every load, **50% more users within the latency targets**, and **no measurable accuracy loss**.
+  time to first token at every load, **50% more users within the latency targets**, and **no measurable
+  accuracy loss**.
 - The reason is the roofline: decode at low batch is **memory-bound** (fewer bytes wins), large batches
   and prefill are **compute-bound** (cheaper maths wins). Weight-only quantization only helps the first.
 - Two **measurement traps** nearly made my first results wrong: the benchmark's *opening burst* was the
-  P99, and fixed output lengths create *lockstep arrivals*. My first "max users" table was off by 2-4×.
+  P99, and fixed output lengths create *lockstep arrivals*. My first "max users" numbers were 2-6× too low.
 
 | | BF16 | AWQ (W4A16) | **W8A8 (INT8)** |
 |---|---|---|---|
@@ -24,7 +25,6 @@ and benchmarked three versions of it under 1 to 128 concurrent users: **BF16**, 
 | Output tokens/s, 128 users (ShareGPT) | 2,192 | 2,172 | **2,701** |
 | Max users within P99 TTFT < 1 s and TPOT < 50 ms (ShareGPT) | 64 | 64 | **96** |
 | GSM8K (5-shot, strict-match) | 86.2% | 80.7% | **85.7%** |
-| Cost per 1M output tokens at max users (illustrative) | $0.095 | $0.084 | **$0.072** |
 
 ---
 
@@ -61,6 +61,11 @@ rate, but no FP8 maths**. An FP8 model would be run as weight-only, and in vLLM 
 weight-only on Ampere. So on this GPU the real choice is **smaller weights (W4A16) or cheaper maths (W8A8)**.
 
 **Engine.** vLLM 0.22.0 with default settings (prefix caching and chunked prefill on), `--max-model-len 8192`.
+One hidden difference: vLLM 0.22 runs unquantized models on its newer **V2 model runner** and quantized
+models on the older **V1 runner**, so "BF16 vs AWQ" would silently compare two code paths. I added a
+control, BF16 forced onto V1. The two runners turned out equally fast, but V1 reserves ~1.1 GiB more
+memory, which leaves a smaller KV cache (~65k tokens instead of 72.8k). Section 3 uses BF16 on its default
+V2 runner; every comparison with a quantized model (sections 4 and 5) uses BF16 on V1.
 
 **Workloads**, generated with `vllm bench serve`:
 - **ShareGPT**: real chat prompts (227 tokens on average) with their original reply lengths (204 on
@@ -97,7 +102,7 @@ predicted ~48 ms on average; **measured 48 ms**.
 
 **What eventually limits users is TPOT, not memory.** BF16 meets both targets up to 64 users on ShareGPT.
 At 96 users, each decode step processes so many requests that P99 TPOT reaches 57 ms. Throughput flattens
-too: +26× from 1 to 64 users, but only +17% from 64 to 128. The KV cache (72.8k tokens) was never the
+too: 26× from 1 to 64 users, but only +17% from 64 to 128. The KV cache (72.8k tokens) was never the
 limit on ShareGPT; on Prefix Repetition it reached 94% at 128 users.
 
 ## 4. Weight-only quantization (AWQ): great at low load, gone at high load
@@ -108,9 +113,9 @@ limit on ShareGPT; on Prefix Repetition it reached 94% at 128 users.
 |---|---|---|---|---|
 | BF16 | 72 | 1,123 | 1,876 | 2,192 |
 | AWQ | **157** | **1,663** | 2,126 | 2,172 |
-| AWQ vs BF16 | **2.2×** | +48% | +13% | **±0%** |
+| AWQ vs BF16 | **2.2×** | +48% | +13% | **~0%** |
 
-*(Compared against BF16 on the same vLLM model runner; see section 6.)*
+*(BF16 here is the control on the same V1 model runner as AWQ; see section 2.)*
 
 **At 1 user, speed follows bytes.** AWQ reads 2.3× fewer weight bytes per token and is 2.2× faster.
 
@@ -127,8 +132,7 @@ AWQ's TTFT is 15-25% *higher* than BF16's. Since TTFT is one of the two targets,
 change: AWQ often **doesn't stop after its answer**. It writes `#### 70000` and then carries on with
 commentary, repeated "Final Answer" lines or new questions it makes up. That happened in 81% of its
 answers, against 37% for BF16. This broke lm-eval's *flexible-extract* score (it takes the *last* number in
-the text), which fell to 60%, so I report *strict-match* (the first `#### N`). In production, that extra
-text would also be tokens you pay for.
+the text), which fell to 60%, so I report *strict-match* (the first `#### N`).
 
 ## 5. Weights and activations (W8A8): cheaper maths wins under load
 
@@ -146,8 +150,20 @@ text would also be tokens you pay for.
 AWQ reads the fewest bytes. From 64 users up, W8A8 leads, and the gap grows with load (+15% over AWQ at
 64 users, +24% at 128), because only W8A8 makes the maths itself cheaper.
 
-**The lowest latency at every load.** INT8 tensor cores speed up prefill too: W8A8's TTFT is 20-30% lower
-than BF16's. Its TPOT is the lowest from 64 users up. So it supports **96 users on ShareGPT** (vs 64) and
+**The roofline, in numbers.** The slice's ridge point is 121 TFLOPS ÷ 778 GB/s ≈ **156 FLOP per byte**:
+below that a kernel waits on memory, above it on maths. In decode, a batch of B requests does 2 × B
+operations per weight. Per byte read, that's B for BF16 (2-byte weights), 2B for W8A8 (1 byte, but on INT8
+tensor cores with twice the ceiling) and **4B for AWQ** (half a byte, on 16-bit maths). So BF16 and W8A8
+stay memory-bound up to a batch of about 156, but **AWQ becomes compute-bound at about 39**. From there
+its time per step grows with the batch, while W8A8's stays fixed by its 8-bit weight reads. In this
+simple model AWQ falls behind W8A8 at around 80 users; measured, it happens between 32 and 64. The model
+leaves out AWQ's unpacking work, which moves both points earlier, and attention, whose KV-cache reads
+grow with the batch (that's why BF16 flattens before 156). So it's only a back-of-envelope estimate, but
+it gets the order right: the 4-bit format hits the compute wall first.
+
+**The lowest TTFT at every load.** INT8 tensor cores speed up prefill too: W8A8's TTFT is 20-30% lower
+than BF16's. Its TPOT is the lowest from 64 users up; below that, AWQ's smaller weights still give it the
+fastest tokens (6.2 vs 9.6 ms at 1 user). So W8A8 supports **96 users on ShareGPT** (vs 64) and
 **at least 128 on Prefix Repetition** (it still passed at our highest level).
 
 **One cost at low load.** At 1 user W8A8 reaches only ~61% of peak bandwidth (77% for BF16). My best
@@ -160,8 +176,8 @@ does (26% keep writing vs AWQ's 81%). Red Hat's model card reports ~100% recover
 ![GSM8K accuracy](images/fig_gsm8k.png)
 
 **Memory almost never mattered.** Quantized weights free up KV cache (AWQ ~96k tokens, W8A8 ~88k vs BF16's
-~65-73k), but at these prompt lengths only one run ran out: BF16 on vLLM's V1 runner at 128 users on Prefix
-Repetition (99.9% KV usage, 91 preemptions, 6% less throughput). A long-context workload would make this
+~65k on the same runner), but at these prompt lengths only one run ran out: BF16 on the V1 runner at
+128 users on Prefix Repetition (99.9% KV usage, 91 preemptions, 6% less throughput). A long-context workload would make this
 benefit visible; I left that for a follow-up.
 
 ![KV cache capacity](images/fig_kv_cache.png)
@@ -181,10 +197,11 @@ when it started:
 
 ![Every request's TTFT, W8A8, 64 users](images/fig_burst.png)
 
-**Every request in the P99 tail was a burst request** (6 of 6 at 64 users, on both datasets). Without the
-burst, P99 TTFT dropped from 1,023 to 172 ms (ShareGPT) and from 1,496 to 555 ms (Prefix Repetition).
-My first max-users table said **32 / 16 users** for BF16 and AWQ; in steady state the answer is
-**64 / 64-96**. The fix was simple: save per-request data and compute a **steady-state P99** that leaves
+**Every request in the P99 tail was a burst request** (6 of 6 at 64 users, on both datasets). In that
+check run, leaving out the burst dropped P99 TTFT from 1,023 to 172 ms (ShareGPT) and from 1,496 to 555 ms
+(Prefix Repetition). My first max-users numbers (ShareGPT / Prefix Repetition) were **32 / 16** for both
+BF16 and AWQ. In steady state they are **64 / 96** for BF16 and **64 / 64** for AWQ, 2-6× higher. The fix
+was simple: save per-request data and compute a **steady-state P99** that leaves
 out each run's first N requests. The burst is not *wrong* (64 users can arrive at once after an outage),
 but it answers a different question from "how many ongoing users can this server hold?".
 
@@ -200,35 +217,17 @@ Both datasets need about the same prefill work per second (~2k tokens/s), yet Pr
 3-4× higher. So I treat **ShareGPT as the main latency result**; Prefix Repetition stays fair *between*
 models but is pessimistic in absolute terms. Random (Poisson) arrivals would remove the effect.
 
-### Trap 3: a hidden difference in the engine
+### Trap 3: the evaluation metric
 
-vLLM 0.22 runs unquantized models on its newer **V2 model runner** and quantized models on the older **V1
-runner**. So "BF16 vs AWQ" silently compared two code paths. I added a control (BF16 forced onto V1).
-The runners turned out to be equally fast, except that V1 reserves ~1.1 GiB more memory, leaving a smaller
-KV cache. All quantization comparisons above use BF16 on V1.
+As section 4 showed, GSM8K's "flexible-extract" score made AWQ look 25 points worse than BF16; the real gap
+is 5.5 points. It's worth checking what a metric actually measures: this one measured how much the model
+rambled after its answer, not its maths.
 
-### Trap 4: the evaluation metric
-
-The GSM8K "flexible-extract" score made AWQ look 25 points worse than BF16; the real gap is 5.5 points.
-The metric was measuring how much the model rambled after its answer, not its maths.
-
-## 7. Recommendation and cost
+## 7. Recommendation
 
 **Serve W8A8 on this hardware.** It supports 50% more users than BF16 or AWQ on chat traffic (96 vs 64),
-has the best latency at every load and keeps BF16's accuracy. Choose AWQ only for low-traffic, single-user
+has the lowest time to first token at every load (and the lowest TPOT under load) and keeps BF16's accuracy. Choose AWQ only for low-traffic, single-user
 latency, where it's fastest, and accept its quality loss.
-
-**Cost per 1M output tokens** at each setup's max users. This is illustrative: I assume **$1.50/hour for a
-full A100 40GB**, so **$0.64/hour for the 3g slice** (3/7). Input tokens are ignored, and the GPU is
-assumed to be fully used; scale the numbers to your own price.
-
-| | Max users (ShareGPT) | Output tokens/s there | $ per 1M output tokens |
-|---|---|---|---|
-| BF16 | 64 | 1,876 | $0.095 |
-| AWQ | 64 | 2,126 | $0.084 |
-| **W8A8** | **96** | **2,491** | **$0.072 (−25%)** |
-
-`cost = slice $/hour ÷ (tokens/s × 3,600) × 1,000,000`
 
 ## 8. Limitations and next steps
 
@@ -241,18 +240,6 @@ assumed to be fully used; scale the numbers to your own price.
 
 Next steps: a long-context workload (3k-token prompts) to make memory the bottleneck, scheduler tuning
 (`max-num-batched-tokens`, an FP8 KV cache) on W8A8, Poisson arrivals, and speculative decoding.
-
-## Appendix: running vLLM on a real cluster
-
-Practical problems I hit, in case they save you time:
-
-| Problem | Fix |
-|---|---|
-| Driver 550 supports CUDA ≤ 12.4; the default vLLM 0.22 wheel is built for CUDA 13 | Install vLLM's CUDA 12.9 build (`--extra-index-url https://wheels.vllm.ai/0.22.0/cu129`, `--torch-backend=cu129`) |
-| The container sets `CUDA_VISIBLE_DEVICES=MIG-<uuid>`; vLLM 0.22 crashes parsing it | Start vLLM with `CUDA_VISIBLE_DEVICES=0` (the only visible device is the slice) |
-| The cluster proxy also caught requests to `localhost` (503 on the health check) | `export no_proxy=localhost,127.0.0.1` |
-| Quantized models crashed at startup: the FlashInfer sampler needs `nvcc` to compile | `VLLM_USE_FLASHINFER_SAMPLER=0` |
-| `vllm bench serve` no longer uses greedy decoding by default | `--temperature 0` |
 
 **Code and raw results:** [github.com/ChidambaraRaju/vllm-benchmark](https://github.com/ChidambaraRaju/vllm-benchmark). Four small scripts: `serve.py` (start/stop the
 server), `bench.py` (runs `vllm bench serve`), `quality.py` (GSM8K via lm-eval), `plot.py` (charts,

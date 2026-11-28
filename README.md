@@ -7,8 +7,7 @@ on a 20 GB MIG slice (3g.20gb) of an NVIDIA A100, in three versions: BF16, AWQ 4
 INT8 W8A8 (weights and activations). This is a hands-on follow-up to Chapter 9 of
 *Hands-on LLM Serving and Optimization*.
 
-**Read the full write-up:** [`blog/blog.md`](blog/blog.md). All details and numbers:
-[`report/phases-1-3.md`](report/phases-1-3.md).
+**Read the full write-up:** [`blog/blog.md`](blog/blog.md).
 
 ## Results
 
@@ -38,10 +37,8 @@ BF16 numbers are from the V1 model runner, like the quantized models (see the no
 - **Prefix caching behaves exactly as predicted** (53.3% hit rate predicted and measured).
 - **Memory was rarely the limit** at these prompt lengths: only BF16 on vLLM's V1 runner ran out of KV
   cache (128 users, Prefix Repetition: 91 preemptions).
-- **Cost per 1M output tokens** at each setup's max users (illustrative, $1.50/h per A100):
-  BF16 $0.095, AWQ $0.084, **W8A8 $0.072**.
 
-**Measurement notes** (details in the blog, section 6)
+**Measurement notes** (details in the blog, sections 2 and 6)
 - **Steady-state P99.** `vllm bench serve` sends all N requests at once at the start of each run, and
   that opening burst *was* the P99. All P99s here leave out each run's first N requests (`plot.py`).
 - **Lockstep arrivals.** With fixed output lengths, Prefix Repetition requests keep arriving in groups,
@@ -81,7 +78,7 @@ Hardware: one 3g.20gb MIG slice of an A100-SXM4-40GB (42 SMs, 19.5 GiB), driver 
 | `plot.py` | Charts, a summary table (steady-state P99s) and max users within the latency targets, into `plots/<name>/` |
 | `phase1.sh` ... `phase4.sh` | One script per phase: start server, benchmark, GSM8K, stop, plot |
 | `blog/` | The write-up (`blog.md`), its images, and the scripts for the cover and the two extra figures |
-| `report/` | `phases-1-3.md` (full report), `machine.md`, `environment.txt` (all versions), `writeup-notes.md` |
+| `report/` | `machine.md` (the GPU box), `environment.txt` (all versions) |
 | `results/` | Raw results per setup (one JSON per run with per-request data, server log, `/metrics` snapshots) |
 | `plots/` | Charts and tables per phase, and `all-setups/` with all four setups together |
 | `checks/` | The opening-burst check (per-request data and scripts) |
@@ -100,3 +97,15 @@ bash phase1.sh
 ```
 
 Then run `bash phase2.sh` and `bash phase3.sh`. Re-running a phase skips any run that already has results.
+
+## Problems I hit on the cluster
+
+The scripts already handle all of these. They're listed here in case they save you time on a similar setup.
+
+| Problem | Fix | Where |
+|---|---|---|
+| Driver 550 supports CUDA ≤ 12.4; the default vLLM 0.22 wheel is built for CUDA 13 | Install vLLM's CUDA 12.9 build (`--extra-index-url https://wheels.vllm.ai/0.22.0/cu129`, `--torch-backend=cu129`) | `setup.sh` |
+| The container sets `CUDA_VISIBLE_DEVICES=MIG-<uuid>`; vLLM 0.22 crashes parsing it | Start vLLM with `CUDA_VISIBLE_DEVICES=0` (the only visible device is the slice) | `serve.py`, `bench.py` |
+| The cluster proxy also caught requests to `localhost` (503 on the health check) | `export no_proxy=localhost,127.0.0.1` | `phase*.sh` |
+| Quantized models crashed at startup: the FlashInfer sampler needs `nvcc` to compile | `VLLM_USE_FLASHINFER_SAMPLER=0` | `serve.py` |
+| `vllm bench serve` no longer uses greedy decoding by default | `--temperature 0` | `bench.py` |

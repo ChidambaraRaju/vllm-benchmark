@@ -11,3 +11,8 @@ results/*/gsm8k_raw/
 docs/
 *.pdf
 *.ipynb
+
+# Local-only project notes (kept on disk, not on GitHub)
+CLAUDE.md
+report/phases-1-3.md
+report/writeup-notes.md

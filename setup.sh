@@ -21,7 +21,7 @@ if ! command -v nvidia-smi >/dev/null 2>&1; then
 fi
 nvidia-smi -L
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
-echo "(Expect a MIG device, e.g. 'MIG 3g.20gb'. Note the profile in CLAUDE.md.)"
+echo "(Expect a MIG device, e.g. 'MIG 3g.20gb'. Note the profile.)"
 
 echo "=== uv ==="
 if ! command -v uv >/dev/null 2>&1; then

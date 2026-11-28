@@ -27,7 +27,7 @@ What the slice gets, compared with the full A100 40GB (theoretical peaks, from N
 | Memory bandwidth | ~1,555 GB/s | **~778 GB/s** (half) |
 | L2 cache | 40 MB | 20 MB |
 
-These are the numbers to use for the "predict before you measure" estimates in `writeup-notes.md`
+These are the numbers to use for the "predict before you measure" estimates
 (decode ≈ bandwidth-bound, prefill ≈ compute-bound).
 
 Not visible from inside the container: other slices on the same GPU and what runs on them
