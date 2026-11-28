@@ -49,9 +49,17 @@ def start(label: str, model: str, extra_flags: list[str]) -> None:
 
     # Append, so a re-run after a crash keeps the earlier log (plot.py reads the first KV cache line).
     log_file = open(log_path, "a")
+    # The container sets CUDA_VISIBLE_DEVICES to the MIG slice's ID ("MIG-abde..."), but vLLM 0.22
+    # expects a number there and crashes at startup. The container sees only this one slice,
+    # so device 0 is the same GPU.
+    # Quantized models (AWQ) run on vLLM's V1 model runner, whose default FlashInfer top-k/top-p
+    # sampler is compiled on first use and needs nvcc, which this box doesn't have. Use the
+    # PyTorch sampler instead. Our requests are greedy, so it only runs in vLLM's startup check.
+    env = {**os.environ, "CUDA_VISIBLE_DEVICES": "0", "VLLM_USE_FLASHINFER_SAMPLER": "0"}
     # start_new_session=True puts vLLM and its worker processes in their own group,
     # so `stop` can kill all of them at once.
-    proc = subprocess.Popen(cmd, stdout=log_file, stderr=subprocess.STDOUT, start_new_session=True)
+    proc = subprocess.Popen(cmd, stdout=log_file, stderr=subprocess.STDOUT, start_new_session=True,
+                            env=env)
     PID_FILE.write_text(str(proc.pid))
 
     t0 = time.time()

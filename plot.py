@@ -10,6 +10,9 @@ Writes to plots/<name>/:
     summary.csv                every number in the charts
     gsm8k.png                  GSM8K accuracy per label (only labels that ran quality.py)
     max_users.csv              highest tested concurrency that still meets the latency targets, + GSM8K
+
+P99 latencies in the charts and in max_users.csv are "steady state": without each run's opening burst
+(see add_steady_state). summary.csv has both versions.
 """
 import argparse
 import csv
@@ -18,6 +21,7 @@ import re
 from pathlib import Path
 
 import matplotlib
+import numpy as np
 matplotlib.use("Agg")  # draw to files; there's no screen on the GPU box
 import matplotlib.pyplot as plt
 
@@ -28,6 +32,7 @@ DATASETS = {"sharegpt": "ShareGPT", "prefix": "Prefix Repetition"}
 # not the mean, so the targets hold for nearly every user:
 #   P99 TTFT < 1 s     -> 99% of users see the first token within a second
 #   P99 TPOT < 50 ms   -> 99% of users get text at 20+ tokens/s (faster than reading speed)
+# Both are judged in the steady state (see add_steady_state).
 TTFT_TARGET_MS = 1000
 TPOT_TARGET_MS = 50
 
@@ -35,8 +40,8 @@ TPOT_TARGET_MS = 50
 PANELS = [
     ("Total token throughput", "total_token_throughput", "tokens/s", None),
     ("Output token throughput", "output_throughput", "tokens/s", None),
-    ("P99 time to first token (TTFT)", "p99_ttft_ms", "ms", TTFT_TARGET_MS),
-    ("P99 time per output token (TPOT)", "p99_tpot_ms", "ms", TPOT_TARGET_MS),
+    ("P99 time to first token (TTFT), steady state", "p99_ttft_steady_ms", "ms", TTFT_TARGET_MS),
+    ("P99 time per output token (TPOT), steady state", "p99_tpot_steady_ms", "ms", TPOT_TARGET_MS),
 ]
 
 # One fixed color per line, in this order (colorblind-checked categorical palette).
@@ -44,12 +49,33 @@ COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#62
 INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 
 
+def add_steady_state(r: dict, concurrency: int, name: str) -> None:
+    """Add p99_ttft_steady_ms and p99_tpot_steady_ms to one run's result.
+
+    Every run starts with all <concurrency> requests sent at the same moment, so they queue behind each
+    other for their first token. That opening burst is 5-10% of each run's requests, and it decides the
+    P99: in a check on w8a8, every request in the P99 tail was a burst request. The steady-state P99
+    leaves out the first <concurrency> requests to start. Needs bench.py's per-request data
+    (--save-detailed); without it, falls back to the normal P99.
+    """
+    if "start_times" not in r:
+        print(f"WARNING: {name} has no per-request data, using the P99 including the opening burst")
+        r["p99_ttft_steady_ms"], r["p99_tpot_steady_ms"] = r["p99_ttft_ms"], r["p99_tpot_ms"]
+        return
+    steady = np.argsort(r["start_times"])[concurrency:]  # every request except the first <concurrency>
+    ttfts = [r["ttfts"][i] * 1000 for i in steady]
+    tpots = [np.mean(r["itls"][i]) * 1000 for i in steady if r["itls"][i]]  # average gap between tokens
+    r["p99_ttft_steady_ms"] = float(np.percentile(ttfts, 99))
+    r["p99_tpot_steady_ms"] = float(np.percentile(tpots, 99))
+
+
 def load_results(label: str, dataset: str) -> dict[int, dict]:
-    """{concurrency: result json} for one label and dataset."""
+    """{concurrency: result json} for one label and dataset, with the steady-state P99s added."""
     out = {}
     for path in (RESULTS / label).glob(f"{dataset}_c*.json"):
         concurrency = int(path.stem.split("_c")[1])
         out[concurrency] = json.loads(path.read_text())
+        add_steady_state(out[concurrency], concurrency, f"{label}/{path.name}")
     return dict(sorted(out.items()))
 
 
@@ -101,9 +127,10 @@ def plot_dataset(labels: list[str], dataset: str, out_dir: Path) -> None:
         ax.set_xlabel("concurrency (requests in flight)", color=MUTED)
 
     handles, names = axes[0][0].get_legend_handles_labels()
-    fig.legend(handles, names, loc="upper center", ncol=len(names), frameon=False)
     fig.suptitle(f"{DATASETS[dataset]}: Qwen3-4B-Instruct-2507 on A100 MIG 3g.20gb", y=0.995, fontsize=13)
-    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    # Legend in its own row under the title.
+    fig.legend(handles, names, loc="upper center", bbox_to_anchor=(0.5, 0.96), ncol=len(names), frameon=False)
+    fig.tight_layout(rect=(0, 0, 1, 0.92))
     fig.savefig(out_dir / f"{dataset}.png", dpi=130)
     plt.close(fig)
 
@@ -140,13 +167,13 @@ def plot_quality(labels: list[str], out_dir: Path) -> None:
         return
     fig, ax = plt.subplots(figsize=(8, 0.6 * len(scores) + 1.5))
     names = list(scores)[::-1]  # first label at the top
-    acc = [scores[n]["flexible_extract"] * 100 for n in names]
-    err = [scores[n]["stderr"] * 100 for n in names]
+    acc = [scores[n]["strict_match"] * 100 for n in names]  # see quality.py for why strict-match
+    err = [scores[n]["strict_stderr"] * 100 for n in names]
     # Error bar = ±1 standard error. Overlapping bars mean the difference may just be noise.
     bars = ax.barh(names, acc, xerr=err, color=COLORS[0], height=0.6,
                    error_kw={"ecolor": MUTED, "capsize": 4})
     ax.bar_label(bars, labels=[f"{a:.1f}%" for a in acc], padding=14, color=INK, fontsize=9)
-    style(ax, "GSM8K accuracy (5-shot, %), ± 1 standard error", "")
+    style(ax, "GSM8K accuracy (5-shot, strict-match, %), ± 1 standard error", "")
     ax.grid(axis="x", color=GRID, linewidth=0.8)
     ax.grid(axis="y", visible=False)
     ax.set_xlim(0, 100)
@@ -157,8 +184,8 @@ def plot_quality(labels: list[str], out_dir: Path) -> None:
 
 def write_summary(labels: list[str], out_dir: Path) -> None:
     columns = ["label", "dataset", "concurrency", "total_token_throughput", "output_throughput",
-               "mean_ttft_ms", "p99_ttft_ms", "mean_tpot_ms", "p99_tpot_ms", "mean_itl_ms", "p99_itl_ms",
-               "completed"]
+               "mean_ttft_ms", "p99_ttft_ms", "p99_ttft_steady_ms", "mean_tpot_ms", "p99_tpot_ms",
+               "p99_tpot_steady_ms", "mean_itl_ms", "p99_itl_ms", "completed"]
     rows = []
     for label in labels:
         for dataset in DATASETS:
@@ -169,19 +196,19 @@ def write_summary(labels: list[str], out_dir: Path) -> None:
         csv.writer(f).writerows([columns] + rows)
 
     # Same table on screen, lined up in columns.
-    header = ["label", "dataset", "conc", "total tok/s", "out tok/s",
-              "TTFT ms", "TTFT p99", "TPOT ms", "TPOT p99", "ITL ms", "ITL p99", "done"]
+    header = ["label", "dataset", "conc", "total tok/s", "out tok/s", "TTFT ms", "TTFT p99", "p99 steady",
+              "TPOT ms", "TPOT p99", "p99 steady", "ITL ms", "ITL p99", "done"]
     widths = [max(len(str(x)) for x in col) for col in zip(header, *rows)]
     for row in [header] + rows:
         print("  ".join(str(x).rjust(w) for x, w in zip(row, widths)))
 
 
 def max_users(label: str, dataset: str) -> tuple[int, float] | None:
-    """Highest tested concurrency where P99 TTFT and P99 TPOT both meet their targets,
+    """Highest tested concurrency where the steady-state P99 TTFT and P99 TPOT both meet their targets,
     plus the output tokens/s at that point. None if even concurrency 1 misses a target."""
     best = None
     for concurrency, r in load_results(label, dataset).items():
-        if r["p99_ttft_ms"] < TTFT_TARGET_MS and r["p99_tpot_ms"] < TPOT_TARGET_MS:
+        if r["p99_ttft_steady_ms"] < TTFT_TARGET_MS and r["p99_tpot_steady_ms"] < TPOT_TARGET_MS:
             best = (concurrency, r["output_throughput"])
     return best
 
@@ -190,7 +217,7 @@ def write_max_users(labels: list[str], out_dir: Path) -> None:
     rows = []
     for label in labels:
         quality = gsm8k_accuracy(label)
-        accuracy = f"{quality['flexible_extract']:.1%}" if quality else "-"
+        accuracy = f"{quality['strict_match']:.1%}" if quality else "-"
         for dataset in DATASETS:
             if not load_results(label, dataset):
                 continue
@@ -200,7 +227,8 @@ def write_max_users(labels: list[str], out_dir: Path) -> None:
     with open(out_dir / "max_users.csv", "w", newline="") as f:
         csv.writer(f).writerows([["label", "dataset", "max_users", "output_tok_s", "gsm8k"]] + rows)
 
-    print(f"\nMax concurrent users within P99 TTFT < {TTFT_TARGET_MS} ms and P99 TPOT < {TPOT_TARGET_MS} ms")
+    print(f"\nMax concurrent users within P99 TTFT < {TTFT_TARGET_MS} ms and P99 TPOT < {TPOT_TARGET_MS} ms"
+          " (steady state)")
     print("(only the tested levels count, so the true limit is somewhere between this level and the next)")
     header = ["label", "dataset", "max users", "out tok/s there", "GSM8K"]
     widths = [max(len(str(x)) for x in col) for col in zip(header, *rows)]
