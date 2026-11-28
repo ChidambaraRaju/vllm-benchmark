@@ -1,0 +1,3 @@
+label,dataset,max_users,output_tok_s,gsm8k
+bf16,sharegpt,64,1876,86.2%
+bf16,prefix,96,2319,86.2%

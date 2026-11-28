@@ -1,0 +1,7 @@
+{
+  "strict_match": 0.8620166793025019,
+  "strict_stderr": 0.009499777327746855,
+  "flexible_extract": 0.846095526914329,
+  "flexible_stderr": 0.009939799304049014,
+  "num_questions": 1319
+}
